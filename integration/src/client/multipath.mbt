@@ -136,7 +136,7 @@ async fn exchange(link : Link, id : UInt64, rounds : Int32) -> Bytes {
     }
     let arrived = link.client.read(id)
     if arrived.length() > 0 {
-      answer.write_bytes(arrived)
+      answer.write_bytesview(arrived)
     }
   }
   answer.to_bytes()
@@ -155,7 +155,7 @@ async fn exchange_on(link : Link, id : UInt64, rounds : Int32) -> Bytes {
     }
     let arrived = link.client.read(id)
     if arrived.length() > 0 {
-      answer.write_bytes(arrived)
+      answer.write_bytesview(arrived)
     }
   }
   answer.to_bytes()

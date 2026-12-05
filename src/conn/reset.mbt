@@ -31,8 +31,8 @@ pub fn stateless_reset(
   let buf = Buffer()
   // The high bit clear and the fixed bit set, which is what a short header looks like.
   buf.write_byte(((noise[0].to_int() & 0x3f) | 0x40).to_byte())
-  buf.write_bytes(noise[1:len - 16])
-  buf.write_bytes(token[0:16])
+  buf.write_bytesview(noise[1:len - 16])
+  buf.write_bytesview(token[0:16])
   buf.to_bytes()
 }
 

@@ -601,7 +601,7 @@ pub fn Assembler::read(self : Assembler) -> Bytes {
     if start != self.consumed {
       break
     }
-    buf.write_bytes(data)
+    buf.write_bytesview(data)
     self.consumed = self.consumed + data.length().to_uint64()
     i = i + 1
   }
@@ -636,8 +636,8 @@ fn coalesce(
       let from = (last_end - start).to_int()
       let tail = data[from:data.length()].to_owned()
       let joined = Buffer()
-      joined.write_bytes(last_data)
-      joined.write_bytes(tail)
+      joined.write_bytesview(last_data)
+      joined.write_bytesview(tail)
       out[out.length() - 1] = (last_start, joined.to_bytes())
     } else {
       agree(last_start, last_data, start, data)
@@ -698,7 +698,7 @@ fn Gone::has(self : Gone, seq : UInt64) -> Bool {
 
 ///|
 fn Gone::add(self : Gone, seq : UInt64) -> Unit {
-  self.above.add(seq)
+  self.above.insert(seq)
   while self.above.contains(self.floor) {
     self.above.remove(self.floor)
     self.floor = self.floor + 1
@@ -1098,7 +1098,7 @@ fn Scheduler::ensure(self : Scheduler, id : UInt64) -> Out {
       let o = { pending: 0, offset: 0, fin_queued: false, fin_sent: false, }
       self.streams[id] = o
       self.order.push(id)
-      self.opened.add(id)
+      self.opened.insert(id)
       o
     }
   }

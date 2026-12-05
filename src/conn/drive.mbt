@@ -299,7 +299,7 @@ fn[A] Session::on_first_crypto(
     let ready = self.core.conn.on_crypto_frame(Level::Initial, offset, data) catch {
       _ => return self.close(crypto_buffer_exceeded, b"", now)
     }
-    self.first_flight.write_bytes(ready)
+    self.first_flight.write_bytesview(ready)
   }
   let buffered = self.first_flight.to_bytes()
   match client_version_information(buffered[:]) {
@@ -482,11 +482,11 @@ fn[A] Session::assemble(self : Session[A], now : Int64) -> Unit raise {
     let (level, payload, pn) = packet
     let build = (body : Bytes) => self.seal(level, body, pn)
     if i == planned.length() - 1 && floor {
-      datagram.write_bytes(
+      datagram.write_bytesview(
         pad(payload, build, min_datagram - datagram.length()),
       )
     } else {
-      datagram.write_bytes(build(payload))
+      datagram.write_bytesview(build(payload))
     }
   }
   self.out.push(datagram.to_bytes())

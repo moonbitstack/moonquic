@@ -40,7 +40,7 @@ test "a short-header datagram for no connection draws a stateless reset" {
   let server = new_server()
   let junk = Buffer()
   junk.write_byte(b'\x40')
-  junk.write_bytes(Bytes::make(20, 0))
+  junk.write_bytesview(Bytes::make(20, 0))
   server.recv(junk.to_bytes(), from, 1000L)
   let out = drain(server, 1000L)
   assert_eq(out.length(), 1)

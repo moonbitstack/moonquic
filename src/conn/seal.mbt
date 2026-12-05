@@ -146,7 +146,7 @@ pub fn signed(
 /// Two byte strings joined.
 fn join(a : Bytes, b : Bytes) -> Bytes {
   let buf = Buffer()
-  buf.write_bytes(a)
-  buf.write_bytes(b)
+  buf.write_bytesview(a)
+  buf.write_bytesview(b)
   buf.to_bytes()
 }

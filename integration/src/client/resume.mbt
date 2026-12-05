@@ -44,7 +44,7 @@ async fn resumed(
     }
     let arrived = first.read(0UL)
     if arrived.length() > 0 {
-      answer.write_bytes(arrived)
+      answer.write_bytesview(arrived)
     }
   }
   // The ticket arrives in a 1-RTT CRYPTO frame after the handshake, sometimes after the answer.
@@ -110,7 +110,7 @@ async fn resumed(
     }
     let arrived = client.read(0UL)
     if arrived.length() > 0 {
-      answer.write_bytes(arrived)
+      answer.write_bytesview(arrived)
     }
   }
   println("early_accepted \{client.early_accepted()}")

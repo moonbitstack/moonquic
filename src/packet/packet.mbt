@@ -84,9 +84,9 @@ pub fn encode_long(h : Long) -> Bytes {
   buf.write_byte(first.to_byte())
   @fixed.write_u32(buf, h.version)
   buf.write_byte(h.dcid.length().to_byte())
-  buf.write_bytes(h.dcid[:])
+  buf.write_bytesview(h.dcid[:])
   buf.write_byte(h.scid.length().to_byte())
-  buf.write_bytes(h.scid[:])
+  buf.write_bytesview(h.scid[:])
   buf.to_bytes()
 }
 
@@ -185,15 +185,15 @@ pub fn Long::header(
   buf.write_byte(first.to_byte())
   @fixed.write_u32(buf, h.version)
   buf.write_byte(h.dcid.length().to_byte())
-  buf.write_bytes(h.dcid[:])
+  buf.write_bytesview(h.dcid[:])
   buf.write_byte(h.scid.length().to_byte())
-  buf.write_bytes(h.scid[:])
+  buf.write_bytesview(h.scid[:])
   if h.packet_type is Initial {
-    buf.write_bytes(@quic.encode(token.length().to_uint64())[:])
-    buf.write_bytes(token[:])
+    buf.write_bytesview(@quic.encode(token.length().to_uint64())[:])
+    buf.write_bytesview(token[:])
   }
-  buf.write_bytes(@quic.encode((number.length() + payload).to_uint64())[:])
-  buf.write_bytes(number)
+  buf.write_bytesview(@quic.encode((number.length() + payload).to_uint64())[:])
+  buf.write_bytesview(number)
   buf.to_bytes()
 }
 
@@ -238,9 +238,9 @@ pub fn read_header(b : BytesView) -> (Long, Tail)? {
 /// 16-byte integrity tag that binds the packet to the original connection ID.
 pub fn retry(h : Long, token~ : Bytes, tag~ : Bytes) -> Bytes {
   let buf = Buffer()
-  buf.write_bytes(encode_long(h)[:])
-  buf.write_bytes(token[:])
-  buf.write_bytes(tag[:])
+  buf.write_bytesview(encode_long(h)[:])
+  buf.write_bytesview(token[:])
+  buf.write_bytesview(tag[:])
   buf.to_bytes()
 }
 
@@ -278,9 +278,9 @@ pub fn versions(
   buf.write_byte(b'\x00')
   buf.write_byte(b'\x00')
   buf.write_byte(dcid.length().to_byte())
-  buf.write_bytes(dcid[:])
+  buf.write_bytesview(dcid[:])
   buf.write_byte(scid.length().to_byte())
-  buf.write_bytes(scid[:])
+  buf.write_bytesview(scid[:])
   for v in offered {
     @fixed.write_u32(buf, v)
   }
@@ -548,7 +548,7 @@ pub fn encode_short(h : Short) -> Bytes {
     ((h.pn_length - 1) & 0x03)
   let buf = Buffer()
   buf.write_byte(first.to_byte())
-  buf.write_bytes(h.dcid[:])
+  buf.write_bytesview(h.dcid[:])
   buf.to_bytes()
 }
 
@@ -583,8 +583,8 @@ pub fn read_short(b : BytesView, dcid_len : Int32) -> (Short, Int32)? {
 /// datagram.
 pub fn Short::header(self : Short, number : BytesView) -> Bytes {
   let buf = Buffer()
-  buf.write_bytes(encode_short({ ..self, pn_length: number.length(), })[:])
-  buf.write_bytes(number)
+  buf.write_bytesview(encode_short({ ..self, pn_length: number.length(), })[:])
+  buf.write_bytesview(number)
   buf.to_bytes()
 }
 
@@ -626,7 +626,7 @@ pub extend Refused with Show::{to_string, output}
 pub fn payload(frames : Array[@frame.Frame]) -> Bytes {
   let buf = Buffer()
   for frame in frames {
-    buf.write_bytes(@frame.encode(frame))
+    buf.write_bytesview(@frame.encode(frame))
   }
   buf.to_bytes()
 }
@@ -672,7 +672,7 @@ pub fn pad(payload : Bytes, min_size : Int32) -> Bytes {
     return payload
   }
   let buf = Buffer()
-  buf.write_bytes(payload)
+  buf.write_bytesview(payload)
   for _i = payload.length(); _i < min_size; _i = _i + 1 {
     buf.write_byte(0)
   }

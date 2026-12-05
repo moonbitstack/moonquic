@@ -13,7 +13,6 @@ import {
   "moonbitstack/moontls/ext",
   "moonbitstack/moontls/tls",
   "moonbitstack/mooncred/x509",
-  "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/socket",
   "moonbitlang/core/encoding/utf8",

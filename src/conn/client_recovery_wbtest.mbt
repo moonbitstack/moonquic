@@ -177,7 +177,7 @@ test "a Retry whose tag does not match changes nothing" {
   }
   guard server.poll_out(1000L) is Some((retry, _)) else { fail("no retry") }
   let buf = Buffer()
-  buf.write_bytes(retry[0:retry.length() - 1])
+  buf.write_bytesview(retry[0:retry.length() - 1])
   buf.write_byte((retry[retry.length() - 1].to_int() ^ 1).to_byte())
   let tampered = buf.to_bytes()
   let before = client.dcid
@@ -213,12 +213,12 @@ test "an Initial that does not authenticate does not move the client's target id
   let forged = Buffer()
   // A long header naming another source id, sealed with keys the client does not have.
   forged.write_byte(b'\xc0')
-  forged.write_bytes(b"\x00\x00\x00\x01")
+  forged.write_bytesview(b"\x00\x00\x00\x01")
   forged.write_byte(b'\x04')
-  forged.write_bytes(client.dcid)
+  forged.write_bytesview(client.dcid)
   forged.write_byte(b'\x08')
-  forged.write_bytes(Bytes::make(8, b'\x99'))
-  forged.write_bytes(Bytes::make(1200, b'\x01'))
+  forged.write_bytesview(Bytes::make(8, b'\x99'))
+  forged.write_bytesview(Bytes::make(1200, b'\x01'))
   let before = client.dcid
   client.recv(forged.to_bytes(), 1000L)
   assert_eq(client.dcid, before)

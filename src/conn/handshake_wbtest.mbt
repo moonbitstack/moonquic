@@ -297,7 +297,7 @@ fn Peer::on_frames(
           }
         }
         assert_eq(offset, buffer.length().to_uint64())
-        buffer.write_bytes(data)
+        buffer.write_bytesview(data)
         if fin {
           self.finished.push(id)
         }
@@ -411,8 +411,8 @@ fn connect(
   let flight = client.flush()
   assert_eq(flight.length(), 1)
   let datagram = Buffer()
-  datagram.write_bytes(flight[0])
-  datagram.write_bytes(client.packet(Application, [Ping]))
+  datagram.write_bytesview(flight[0])
+  datagram.write_bytesview(client.packet(Application, [Ping]))
   server.recv(datagram.to_bytes(), from, now)
 }
 
@@ -633,8 +633,8 @@ test "an unknown version is answered with the versions this server speaks" {
   }
   let head = h.header(b"\x00"[:], payload=1200)
   let datagram = Buffer()
-  datagram.write_bytes(head)
-  datagram.write_bytes(Bytes::make(1200, 0))
+  datagram.write_bytesview(head)
+  datagram.write_bytesview(Bytes::make(1200, 0))
   server.recv(datagram.to_bytes(), from, 1000L)
   assert_eq(server.count(), 0)
   let answer = drain(server, 1000L)
@@ -700,7 +700,7 @@ test "stream data written in two goes is sent as one run, and released as it is 
     largest = pn
     guard frames[0] is Stream(offset~, data~, ..) else { fail("not a stream") }
     assert_eq(offset, got.length().to_uint64())
-    got.write_bytes(data)
+    got.write_bytesview(data)
   }
   assert_eq(got.to_bytes(), b"abcdefgh")
   assert_eq(s.buffered(0UL), 8UL)

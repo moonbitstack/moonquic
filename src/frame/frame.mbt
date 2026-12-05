@@ -111,14 +111,14 @@ fn write_ack(
   first_range : UInt64,
   ranges : Array[(UInt64, UInt64)],
 ) -> Unit {
-  buf.write_bytes(@quic.encode(largest)[:])
-  buf.write_bytes(@quic.encode(delay)[:])
-  buf.write_bytes(@quic.encode(ranges.length().to_uint64())[:])
-  buf.write_bytes(@quic.encode(first_range)[:])
+  buf.write_bytesview(@quic.encode(largest)[:])
+  buf.write_bytesview(@quic.encode(delay)[:])
+  buf.write_bytesview(@quic.encode(ranges.length().to_uint64())[:])
+  buf.write_bytesview(@quic.encode(first_range)[:])
   for r in ranges {
     let (gap, len) = r
-    buf.write_bytes(@quic.encode(gap)[:])
-    buf.write_bytes(@quic.encode(len)[:])
+    buf.write_bytesview(@quic.encode(gap)[:])
+    buf.write_bytesview(@quic.encode(len)[:])
   }
 }
 
@@ -131,107 +131,107 @@ pub fn encode(f : Frame) -> Bytes {
       for _i = 0; _i < n; _i = _i + 1 {
         buf.write_byte(b'\x00')
       }
-    Ping => buf.write_bytes(@quic.encode(1UL)[:])
+    Ping => buf.write_bytesview(@quic.encode(1UL)[:])
     Crypto(offset~, data~) => {
-      buf.write_bytes(@quic.encode(6UL)[:])
-      buf.write_bytes(@quic.encode(offset)[:])
-      buf.write_bytes(@quic.encode(data.length().to_uint64())[:])
-      buf.write_bytes(data[:])
+      buf.write_bytesview(@quic.encode(6UL)[:])
+      buf.write_bytesview(@quic.encode(offset)[:])
+      buf.write_bytesview(@quic.encode(data.length().to_uint64())[:])
+      buf.write_bytesview(data[:])
     }
     Stream(id~, offset~, fin~, data~) => {
       // Always emit with the OFF and LEN bits set (0x0e) so the frame is
       // self-delimiting; the FIN bit rides the low bit.
       let type_byte = 0x0e | (if fin { 1 } else { 0 })
-      buf.write_bytes(@quic.encode(type_byte.to_uint64())[:])
-      buf.write_bytes(@quic.encode(id)[:])
-      buf.write_bytes(@quic.encode(offset)[:])
-      buf.write_bytes(@quic.encode(data.length().to_uint64())[:])
-      buf.write_bytes(data[:])
+      buf.write_bytesview(@quic.encode(type_byte.to_uint64())[:])
+      buf.write_bytesview(@quic.encode(id)[:])
+      buf.write_bytesview(@quic.encode(offset)[:])
+      buf.write_bytesview(@quic.encode(data.length().to_uint64())[:])
+      buf.write_bytesview(data[:])
     }
     Datagram(data~) => {
       // Always the length-prefixed form (0x31), so the frame is self-delimiting and can
       // share a packet with frames after it.
-      buf.write_bytes(@quic.encode(0x31UL)[:])
-      buf.write_bytes(@quic.encode(data.length().to_uint64())[:])
-      buf.write_bytes(data[:])
+      buf.write_bytesview(@quic.encode(0x31UL)[:])
+      buf.write_bytesview(@quic.encode(data.length().to_uint64())[:])
+      buf.write_bytesview(data[:])
     }
     Ack(largest~, delay~, first_range~, ranges~) => {
-      buf.write_bytes(@quic.encode(2UL)[:])
+      buf.write_bytesview(@quic.encode(2UL)[:])
       write_ack(buf, largest, delay, first_range, ranges)
     }
     AckEcn(largest~, delay~, first_range~, ranges~, ect0~, ect1~, ce~) => {
-      buf.write_bytes(@quic.encode(3UL)[:])
+      buf.write_bytesview(@quic.encode(3UL)[:])
       write_ack(buf, largest, delay, first_range, ranges)
-      buf.write_bytes(@quic.encode(ect0)[:])
-      buf.write_bytes(@quic.encode(ect1)[:])
-      buf.write_bytes(@quic.encode(ce)[:])
+      buf.write_bytesview(@quic.encode(ect0)[:])
+      buf.write_bytesview(@quic.encode(ect1)[:])
+      buf.write_bytesview(@quic.encode(ce)[:])
     }
     ResetStream(id~, error_code~, final_size~) => {
-      buf.write_bytes(@quic.encode(4UL)[:])
-      buf.write_bytes(@quic.encode(id)[:])
-      buf.write_bytes(@quic.encode(error_code)[:])
-      buf.write_bytes(@quic.encode(final_size)[:])
+      buf.write_bytesview(@quic.encode(4UL)[:])
+      buf.write_bytesview(@quic.encode(id)[:])
+      buf.write_bytesview(@quic.encode(error_code)[:])
+      buf.write_bytesview(@quic.encode(final_size)[:])
     }
     StopSending(id~, error_code~) => {
-      buf.write_bytes(@quic.encode(5UL)[:])
-      buf.write_bytes(@quic.encode(id)[:])
-      buf.write_bytes(@quic.encode(error_code)[:])
+      buf.write_bytesview(@quic.encode(5UL)[:])
+      buf.write_bytesview(@quic.encode(id)[:])
+      buf.write_bytesview(@quic.encode(error_code)[:])
     }
     NewToken(token~) => {
-      buf.write_bytes(@quic.encode(7UL)[:])
-      buf.write_bytes(@quic.encode(token.length().to_uint64())[:])
-      buf.write_bytes(token[:])
+      buf.write_bytesview(@quic.encode(7UL)[:])
+      buf.write_bytesview(@quic.encode(token.length().to_uint64())[:])
+      buf.write_bytesview(token[:])
     }
     MaxData(v) => {
-      buf.write_bytes(@quic.encode(0x10UL)[:])
-      buf.write_bytes(@quic.encode(v)[:])
+      buf.write_bytesview(@quic.encode(0x10UL)[:])
+      buf.write_bytesview(@quic.encode(v)[:])
     }
     MaxStreamData(id~, max~) => {
-      buf.write_bytes(@quic.encode(0x11UL)[:])
-      buf.write_bytes(@quic.encode(id)[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(0x11UL)[:])
+      buf.write_bytesview(@quic.encode(id)[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     MaxStreams(bidi~, max~) => {
-      buf.write_bytes(@quic.encode(if bidi { 0x12UL } else { 0x13UL })[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(if bidi { 0x12UL } else { 0x13UL })[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     DataBlocked(v) => {
-      buf.write_bytes(@quic.encode(0x14UL)[:])
-      buf.write_bytes(@quic.encode(v)[:])
+      buf.write_bytesview(@quic.encode(0x14UL)[:])
+      buf.write_bytesview(@quic.encode(v)[:])
     }
     StreamDataBlocked(id~, max~) => {
-      buf.write_bytes(@quic.encode(0x15UL)[:])
-      buf.write_bytes(@quic.encode(id)[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(0x15UL)[:])
+      buf.write_bytesview(@quic.encode(id)[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     StreamsBlocked(bidi~, max~) => {
-      buf.write_bytes(@quic.encode(if bidi { 0x16UL } else { 0x17UL })[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(if bidi { 0x16UL } else { 0x17UL })[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     NewConnectionId(seq~, retire_prior_to~, conn_id~, reset_token~) => {
-      buf.write_bytes(@quic.encode(0x18UL)[:])
-      buf.write_bytes(@quic.encode(seq)[:])
-      buf.write_bytes(@quic.encode(retire_prior_to)[:])
+      buf.write_bytesview(@quic.encode(0x18UL)[:])
+      buf.write_bytesview(@quic.encode(seq)[:])
+      buf.write_bytesview(@quic.encode(retire_prior_to)[:])
       buf.write_byte(conn_id.length().to_byte())
-      buf.write_bytes(conn_id[:])
-      buf.write_bytes(reset_token[:])
+      buf.write_bytesview(conn_id[:])
+      buf.write_bytesview(reset_token[:])
     }
     RetireConnectionId(seq) => {
-      buf.write_bytes(@quic.encode(0x19UL)[:])
-      buf.write_bytes(@quic.encode(seq)[:])
+      buf.write_bytesview(@quic.encode(0x19UL)[:])
+      buf.write_bytesview(@quic.encode(seq)[:])
     }
     PathChallenge(data) => {
-      buf.write_bytes(@quic.encode(0x1aUL)[:])
-      buf.write_bytes(data[:])
+      buf.write_bytesview(@quic.encode(0x1aUL)[:])
+      buf.write_bytesview(data[:])
     }
     PathResponse(data) => {
-      buf.write_bytes(@quic.encode(0x1bUL)[:])
-      buf.write_bytes(data[:])
+      buf.write_bytesview(@quic.encode(0x1bUL)[:])
+      buf.write_bytesview(data[:])
     }
-    HandshakeDone => buf.write_bytes(@quic.encode(0x1eUL)[:])
+    HandshakeDone => buf.write_bytesview(@quic.encode(0x1eUL)[:])
     PathAck(path_id~, largest~, delay~, first_range~, ranges~) => {
-      buf.write_bytes(@quic.encode(0x3eUL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(0x3eUL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
       write_ack(buf, largest, delay, first_range, ranges)
     }
     PathAckEcn(
@@ -244,24 +244,24 @@ pub fn encode(f : Frame) -> Bytes {
       ect1~,
       ce~,
     ) => {
-      buf.write_bytes(@quic.encode(0x3fUL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(0x3fUL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
       write_ack(buf, largest, delay, first_range, ranges)
-      buf.write_bytes(@quic.encode(ect0)[:])
-      buf.write_bytes(@quic.encode(ect1)[:])
-      buf.write_bytes(@quic.encode(ce)[:])
+      buf.write_bytesview(@quic.encode(ect0)[:])
+      buf.write_bytesview(@quic.encode(ect1)[:])
+      buf.write_bytesview(@quic.encode(ce)[:])
     }
     PathAbandon(path_id~, error_code~) => {
-      buf.write_bytes(@quic.encode(0x3e75UL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
-      buf.write_bytes(@quic.encode(error_code)[:])
+      buf.write_bytesview(@quic.encode(0x3e75UL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(error_code)[:])
     }
     PathStatus(path_id~, seq~, available~) => {
-      buf.write_bytes(
+      buf.write_bytesview(
         @quic.encode(if available { 0x3e77UL } else { 0x3e76UL })[:],
       )
-      buf.write_bytes(@quic.encode(path_id)[:])
-      buf.write_bytes(@quic.encode(seq)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(seq)[:])
     }
     PathNewConnectionId(
       path_id~,
@@ -270,46 +270,46 @@ pub fn encode(f : Frame) -> Bytes {
       conn_id~,
       reset_token~,
     ) => {
-      buf.write_bytes(@quic.encode(0x3e78UL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
-      buf.write_bytes(@quic.encode(seq)[:])
-      buf.write_bytes(@quic.encode(retire_prior_to)[:])
+      buf.write_bytesview(@quic.encode(0x3e78UL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(seq)[:])
+      buf.write_bytesview(@quic.encode(retire_prior_to)[:])
       buf.write_byte(conn_id.length().to_byte())
-      buf.write_bytes(conn_id[:])
-      buf.write_bytes(reset_token[:])
+      buf.write_bytesview(conn_id[:])
+      buf.write_bytesview(reset_token[:])
     }
     PathRetireConnectionId(path_id~, seq~) => {
-      buf.write_bytes(@quic.encode(0x3e79UL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
-      buf.write_bytes(@quic.encode(seq)[:])
+      buf.write_bytesview(@quic.encode(0x3e79UL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(seq)[:])
     }
     MaxPathId(max~) => {
-      buf.write_bytes(@quic.encode(0x3e7aUL)[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(0x3e7aUL)[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     PathsBlocked(max~) => {
-      buf.write_bytes(@quic.encode(0x3e7bUL)[:])
-      buf.write_bytes(@quic.encode(max)[:])
+      buf.write_bytesview(@quic.encode(0x3e7bUL)[:])
+      buf.write_bytesview(@quic.encode(max)[:])
     }
     PathCidsBlocked(path_id~, next~) => {
-      buf.write_bytes(@quic.encode(0x3e7cUL)[:])
-      buf.write_bytes(@quic.encode(path_id)[:])
-      buf.write_bytes(@quic.encode(next)[:])
+      buf.write_bytesview(@quic.encode(0x3e7cUL)[:])
+      buf.write_bytesview(@quic.encode(path_id)[:])
+      buf.write_bytesview(@quic.encode(next)[:])
     }
     ConnectionClose(error_code~, frame_type~, reason~) => {
       match frame_type {
         Some(ft) => {
-          buf.write_bytes(@quic.encode(0x1cUL)[:])
-          buf.write_bytes(@quic.encode(error_code)[:])
-          buf.write_bytes(@quic.encode(ft)[:])
+          buf.write_bytesview(@quic.encode(0x1cUL)[:])
+          buf.write_bytesview(@quic.encode(error_code)[:])
+          buf.write_bytesview(@quic.encode(ft)[:])
         }
         None => {
-          buf.write_bytes(@quic.encode(0x1dUL)[:])
-          buf.write_bytes(@quic.encode(error_code)[:])
+          buf.write_bytesview(@quic.encode(0x1dUL)[:])
+          buf.write_bytesview(@quic.encode(error_code)[:])
         }
       }
-      buf.write_bytes(@quic.encode(reason.length().to_uint64())[:])
-      buf.write_bytes(reason[:])
+      buf.write_bytesview(@quic.encode(reason.length().to_uint64())[:])
+      buf.write_bytesview(reason[:])
     }
   }
   buf.to_bytes()

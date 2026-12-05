@@ -40,7 +40,7 @@ async fn echo(
     }
     let arrived = client.read(0UL)
     if arrived.length() > 0 {
-      answer.write_bytes(arrived)
+      answer.write_bytesview(arrived)
     }
   }
   println("echo \{@utf8.decode(answer.to_bytes())}")

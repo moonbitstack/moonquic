@@ -184,8 +184,8 @@ fn[A] Endpoint::retry_client(
   }
   let token = issue_token(self.token_key, (self.address)(from), h.dcid, now)
   let body = Buffer()
-  body.write_bytes(@packet.encode_long(out))
-  body.write_bytes(token)
+  body.write_bytesview(@packet.encode_long(out))
+  body.write_bytesview(token)
   let tag = @crypto.retry_tag(
     body.to_bytes()[:],
     h.dcid[:],

@@ -24,6 +24,6 @@ test "a stateless reset is recognised by its token and nothing else" {
   // A long header is never a stateless reset, however its bytes end.
   let buf = Buffer()
   buf.write_byte(b'\xc0')
-  buf.write_bytes(Bytes::make(20, 0))
+  buf.write_bytesview(Bytes::make(20, 0))
   assert_eq(is_stateless_reset(buf.to_bytes()[:], token), false)
 }

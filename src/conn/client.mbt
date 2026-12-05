@@ -1151,7 +1151,7 @@ fn Client::on_long(
         let contiguous = self.core.on_crypto_frame(level, offset, data) catch {
           _ => return self.close(crypto_buffer_exceeded, b"", now)
         }
-        ready.write_bytes(contiguous)
+        ready.write_bytesview(contiguous)
       }
       ConnectionClose(error_code~, ..) => closing = Some(error_code)
       _ => ()

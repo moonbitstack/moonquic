@@ -174,9 +174,9 @@ pub fn Param::as_int(self : Param) -> UInt64? {
 pub fn encode(params : ArrayView[Param]) -> Bytes {
   let buf = Buffer()
   for p in params {
-    buf.write_bytes(@quic.encode(p.kind.code())[:])
-    buf.write_bytes(@quic.encode(p.value.length().to_uint64())[:])
-    buf.write_bytes(p.value[:])
+    buf.write_bytesview(@quic.encode(p.kind.code())[:])
+    buf.write_bytesview(@quic.encode(p.value.length().to_uint64())[:])
+    buf.write_bytesview(p.value[:])
   }
   buf.to_bytes()
 }

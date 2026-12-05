@@ -99,8 +99,8 @@ test "an unimplemented version gets the list this server speaks" {
   }
   let head = h.header(b"\x00"[:], payload=1200)
   let datagram = Buffer()
-  datagram.write_bytes(head)
-  datagram.write_bytes(Bytes::make(1200, 0))
+  datagram.write_bytesview(head)
+  datagram.write_bytesview(Bytes::make(1200, 0))
   server.recv(datagram.to_bytes(), from, 1000L)
   assert_eq(server.count(), 0)
   let answers = drain(server, 1000L)

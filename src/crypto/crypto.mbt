@@ -484,8 +484,8 @@ pub fn Keys::seal(
     aad=header,
   )
   let buf = Buffer()
-  buf.write_bytes(header)
-  buf.write_bytes(body)
+  buf.write_bytesview(header)
+  buf.write_bytesview(body)
   self.protect(buf.to_bytes()[:], at=header.length() - size, size~)
 }
 
@@ -565,8 +565,8 @@ pub fn retry_tag(
 ) -> Bytes {
   let pseudo = Buffer()
   pseudo.write_byte(odcid.length().to_byte())
-  pseudo.write_bytes(odcid)
-  pseudo.write_bytes(body)
+  pseudo.write_bytesview(odcid)
+  pseudo.write_bytesview(body)
   (suite.aead)(version.retry).seal(
     nonce=version.nonce[:],
     plain=b""[:],

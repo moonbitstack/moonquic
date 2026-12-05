@@ -95,7 +95,7 @@ fn declared_for(
   versions : ArrayView[UInt32],
 ) -> Bytes {
   let buf = Buffer()
-  buf.write_bytes(base)
-  buf.write_bytes(encode([version_information(chosen, versions)]))
+  buf.write_bytesview(base)
+  buf.write_bytesview(encode([version_information(chosen, versions)]))
   buf.to_bytes()
 }

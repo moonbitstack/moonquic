@@ -122,8 +122,8 @@ test "the server reassembles a hello that arrived in two Initial packets" {
   let whole = conn.on_crypto_frame(Level::Initial, 0UL, first)
   assert_eq(whole.length(), 1600)
   let want = Buffer()
-  want.write_bytes(first)
-  want.write_bytes(second)
+  want.write_bytesview(first)
+  want.write_bytesview(second)
   assert_eq(whole, want.to_bytes())
 }
 
@@ -327,8 +327,8 @@ test "a server names the token its resets end with, and a client closes on one" 
   server.conns.remove(cid)
   let junk = Buffer()
   junk.write_byte(b'\x40')
-  junk.write_bytes(cid)
-  junk.write_bytes(Bytes::make(32, b'\x11'))
+  junk.write_bytesview(cid)
+  junk.write_bytesview(Bytes::make(32, b'\x11'))
   server.recv(junk.to_bytes(), from, 2000L)
   guard server.poll_out(2000L) is Some((reset, _)) else { fail("no reset") }
   client.recv(reset, 2000L)
@@ -513,8 +513,8 @@ test "a reset for a spare id closes the client too" {
   let (_, _, token) = client.offered_ids[0]
   let noise = Bytes::make(30, b'\x41')
   let reset = Buffer()
-  reset.write_bytes(noise)
-  reset.write_bytes(token)
+  reset.write_bytesview(noise)
+  reset.write_bytesview(token)
   client.recv(reset.to_bytes(), 2000L)
   assert_true(client.take_events().contains(Closed(0UL)))
 }
