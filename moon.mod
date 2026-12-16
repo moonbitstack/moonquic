@@ -1,6 +1,6 @@
 name = "moonbitstack/moonquic"
 
-version = "0.4.2"
+version = "0.4.3"
 
 readme = "README.md"
 
@@ -50,10 +50,10 @@ keywords = [
 description = "QUIC transport for MoonBit."
 
 import {
-  "moonbitstack/moontls@0.10.5",
-  "moonbitstack/mooncred@0.8.2",
-  "moonbitstack/mooncrypt@0.5.3",
-  "moonbitstack/moonvar@0.3.2",
+  "moonbitstack/moontls@0.10.8",
+  "moonbitstack/mooncred@0.9.2",
+  "moonbitstack/mooncrypt@0.5.4",
+  "moonbitstack/moonvar@0.3.4",
 }
 
 source = "src"
