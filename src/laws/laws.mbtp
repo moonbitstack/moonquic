@@ -1,0 +1,3 @@
+predicate valid_cid_len(n : Int) {
+  n >= 0 && n <= 20
+}

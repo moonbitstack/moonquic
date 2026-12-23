@@ -1,6 +1,6 @@
 name = "moonbitstack/moonquic"
 
-version = "0.4.4"
+version = "0.5.0"
 
 readme = "README.md"
 
@@ -44,7 +44,9 @@ keywords = [
   "rfc9368",
   "quic-v2",
   "version-2",
-  "moonbit",
+  "quinn",
+  "quic-go",
+  "picoquic",
 ]
 
 description = "QUIC transport for MoonBit."
