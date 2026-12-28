@@ -18,12 +18,19 @@ pub struct Bbr {
   mut window : Int64
   mut in_flight : Int64
   mut btl_bw : Double
+  mut bw_hi : Double
+  mut bw_lo : Double
+  mut inflight_hi : Int64
+  mut inflight_lo : Int64
   mut min_rtt : Int64
   mut min_rtt_at : Int64
   mut mode : Mode
+  mut phase : ProbePhase
   mut delivered : Int64
   mut sample_at : Int64
   mut sample_delivered : Int64
+  mut round_delivered : Int64
+  mut round_lost : Int64
   mut full_bw : Double
   mut full_bw_count : Int32
   mut cycle : Int32
@@ -34,7 +41,11 @@ pub struct Bbr {
 }
 pub fn Bbr::bandwidth(Self) -> Double
 pub fn Bbr::bdp(Self) -> Int64
+pub fn Bbr::bw_hi(Self) -> Double
+pub fn Bbr::bw_lo(Self) -> Double
 pub fn Bbr::in_flight(Self) -> Int64
+pub fn Bbr::inflight_hi(Self) -> Int64
+pub fn Bbr::inflight_lo(Self) -> Int64
 pub fn Bbr::min_rtt(Self) -> Int64
 pub fn Bbr::minimum(Self) -> Int64
 pub fn Bbr::mode(Self) -> Mode
@@ -42,12 +53,14 @@ pub fn Bbr::new(policy? : Policy) -> Self
 pub fn Bbr::on_ack(Self, Int64) -> Unit
 pub fn Bbr::on_ack_at(Self, Int64, now~ : Int64) -> Unit
 pub fn Bbr::on_congestion(Self, at~ : Int64, now~ : Int64) -> Unit
+pub fn Bbr::on_ecn_ce(Self) -> Unit
 pub fn Bbr::on_lost(Self, Int64) -> Unit
 pub fn Bbr::on_new_path(Self) -> Unit
 pub fn Bbr::on_persistent(Self) -> Unit
 pub fn Bbr::on_rtt(Self, sample~ : Int64, now~ : Int64) -> Unit
 pub fn Bbr::on_sent(Self, Int64) -> Unit
 pub fn Bbr::pacing_rate(Self) -> Double?
+pub fn Bbr::probe_phase(Self) -> ProbePhase
 pub fn Bbr::target(Self) -> Int64
 pub fn Bbr::window(Self) -> Int64
 pub impl Control for Bbr
@@ -81,6 +94,33 @@ pub fn Cubic::target(Self, Int64) -> Int64
 pub fn Cubic::window(Self) -> Int64
 pub impl Control for Cubic
 
+#derive(Eq, @debug.Debug)
+pub(all) enum EcnState {
+  Testing
+  Capable
+  Failed
+}
+pub fn EcnState::equal(Self, Self) -> Bool
+pub fn EcnState::not_equal(Self, Self) -> Bool
+pub fn EcnState::to_repr(Self) -> @debug.Repr
+
+pub struct EcnTracker {
+  mut state : EcnState
+  mut sent_ect0 : UInt64
+  mut acked_ect0 : UInt64
+  mut acked_ect1 : UInt64
+  mut acked_ce : UInt64
+  mut validated_packets : Int32
+  validation_threshold : Int32
+}
+pub fn EcnTracker::ce_count(Self) -> UInt64
+pub fn EcnTracker::new(validation_threshold? : Int32) -> Self
+pub fn EcnTracker::on_ack(Self, ect0~ : UInt64, ect1~ : UInt64, ce~ : UInt64, newly_acked~ : Bool) -> Bool
+pub fn EcnTracker::on_sent_ect0(Self) -> Unit
+pub fn EcnTracker::reset(Self) -> Unit
+pub fn EcnTracker::should_mark(Self) -> Bool
+pub fn EcnTracker::state(Self) -> EcnState
+
 pub struct Flight {
   mut packets : Array[Sent]
   mut largest_acked : Int64
@@ -103,6 +143,39 @@ pub(all) enum Mode {
 pub fn Mode::equal(Self, Self) -> Bool
 pub fn Mode::not_equal(Self, Self) -> Bool
 pub fn Mode::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MtuPhase {
+  Base
+  Searching
+  SearchComplete
+  Error
+}
+pub fn MtuPhase::equal(Self, Self) -> Bool
+pub fn MtuPhase::not_equal(Self, Self) -> Bool
+pub fn MtuPhase::to_repr(Self) -> @debug.Repr
+
+pub struct MtuSearcher {
+  base_mtu : Int32
+  max_mtu : Int32
+  max_probes : Int32
+  mut current : Int32
+  mut lo : Int32
+  mut hi : Int32
+  mut phase : MtuPhase
+  mut inflight_probe : (Int64, Int32)?
+  mut probe_count : Int32
+  mut consecutive_losses : Int32
+}
+pub fn MtuSearcher::current_mtu(Self) -> Int32
+pub fn MtuSearcher::new(base_mtu? : Int32, max_mtu? : Int32, max_probes? : Int32) -> Self
+pub fn MtuSearcher::next_probe(Self) -> Int32?
+pub fn MtuSearcher::on_black_hole_signal(Self, Int32, threshold? : Int32) -> Bool
+pub fn MtuSearcher::on_probe_acked(Self, Int64) -> Bool
+pub fn MtuSearcher::on_probe_lost(Self, Int64) -> Bool
+pub fn MtuSearcher::on_probe_sent(Self, Int64, Int32) -> Unit
+pub fn MtuSearcher::phase(Self) -> MtuPhase
+pub fn MtuSearcher::reset(Self) -> Unit
 
 pub struct NewReno {
   mut window : Int64
@@ -148,6 +221,17 @@ pub(all) struct Policy {
 }
 pub fn Policy::new(packets? : Int64, time? : Double, granularity? : Int64, initial_rtt? : Int64, persistent? : Int64, reduction? : Double, datagram? : Int64, ack_delay? : Int64) -> Self
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ProbePhase {
+  Down
+  Cruise
+  Refill
+  Up
+}
+pub fn ProbePhase::equal(Self, Self) -> Bool
+pub fn ProbePhase::not_equal(Self, Self) -> Bool
+pub fn ProbePhase::to_repr(Self) -> @debug.Repr
+
 pub struct Rtt {
   mut latest : Int64
   mut min : Int64
@@ -181,10 +265,12 @@ pub struct State {
   flight : Flight
   control : &Control
   policy : Policy
+  ecn : EcnTracker
   mut pto_count : Int32
   mut last_sent : Int64
 }
 pub fn State::can_send(Self, Int64) -> Bool
+pub fn State::ecn_tracker(Self) -> EcnTracker
 pub fn State::in_flight(Self) -> Int64
 pub fn State::new(policy? : Policy, control? : &Control) -> Self
 pub fn State::on_ack(Self, @frame.Frame, Int64, ack_delay~ : Int64) -> Array[Int64] raise @frame.Refused

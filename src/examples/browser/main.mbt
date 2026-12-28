@@ -102,6 +102,8 @@ fn frame_name(frame : @frame.Frame) -> String {
     PathChallenge(_) => "PATH_CHALLENGE"
     PathResponse(_) => "PATH_RESPONSE"
     HandshakeDone => "HANDSHAKE_DONE"
+    ImmediateAck => "IMMEDIATE_ACK"
+    AckFrequency(..) => "ACK_FREQUENCY"
     ConnectionClose(..) => "CONNECTION_CLOSE"
     PathAck(..) => "PATH_ACK"
     PathAckEcn(..) => "PATH_ACK_ECN"

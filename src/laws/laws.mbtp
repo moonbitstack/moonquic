@@ -1,3 +1,11 @@
 predicate valid_cid_len(n : Int) {
   n >= 0 && n <= 20
 }
+
+predicate amplification_ok(tx : Int, rx : Int) {
+  tx >= 0 && rx >= 0 && tx <= 3 * rx
+}
+
+predicate flow_ordered(consumed : Int, received : Int, limit : Int) {
+  consumed >= 0 && received >= consumed && limit >= received
+}

@@ -11,4 +11,5 @@
 // business and not this package's.
 import {
   "moonbitstack/moonvar/quic",
+  "moonbitstack/moonward",
 }

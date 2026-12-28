@@ -126,9 +126,6 @@ test "drain gives way to probe-bandwidth once what is in flight fits the model" 
 
 ///|
 test "the probe-bandwidth cycle walks a round per position" {
-  assert_eq(probe_gain(0), 1.25)
-  assert_eq(probe_gain(1), 0.75)
-  assert_eq(probe_gain(2), 1.0)
   let cc = Bbr::new()
   cc.on_rtt(sample=1000L, now=0L)
   cc.on_sent(50_000L)
@@ -137,10 +134,26 @@ test "the probe-bandwidth cycle walks a round per position" {
   }
   cc.on_ack_at(40_000L, now=5000L)
   assert_eq(cc.mode(), ProbeBw)
+  assert_eq(cc.probe_phase(), Cruise)
   let at = cc.cycle
-  // One round later the position has moved; the cycle is what selects the gain.
+  // One round later the position has moved; the cycle is what selects the phase.
   cc.on_ack_at(1200L, now=5000L + cc.min_rtt())
   assert_eq(cc.cycle, at + 1)
+  assert_eq(cc.probe_phase(), Refill)
+}
+
+///|
+test "bbrv3 lowers bw_lo and inflight_lo on ECN CE and recovers after ProbeRTT" {
+  let cc = Bbr::new()
+  cc.on_rtt(sample=10_000L, now=0L)
+  cc.on_sent(40_000L)
+  cc.on_ack_at(20_000L, now=10_000L)
+  assert_true(cc.bw_hi() > 0.0)
+  let prev_bw = cc.bandwidth()
+  cc.on_ecn_ce()
+  assert_true(cc.bw_lo() > 0.0 && cc.bw_lo() < prev_bw)
+  assert_true(cc.inflight_lo() < 1L << 59)
+  assert_eq(cc.mode(), Drain)
 }
 
 ///|

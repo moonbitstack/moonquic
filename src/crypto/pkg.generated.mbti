@@ -83,10 +83,28 @@ pub(all) struct Suite {
   iv : Int32
   hp : Int32
   tag : Int32
+  conf_limit : UInt64
+  int_limit : UInt64
   aead : (Bytes) -> &@spec.Aead
   mask : (Bytes, BytesView) -> Bytes
 }
-pub fn Suite::new(digest? : @keys.Digest, key? : Int32, iv? : Int32, hp? : Int32, tag? : Int32, aead? : (Bytes) -> &@spec.Aead, mask? : (Bytes, BytesView) -> Bytes) -> Self
+pub fn Suite::integrity_exhausted(Self, UInt64) -> Bool
+pub fn Suite::needs_key_update(Self, UInt64) -> Bool
+pub fn Suite::new(digest? : @keys.Digest, key? : Int32, iv? : Int32, hp? : Int32, tag? : Int32, conf_limit? : UInt64, int_limit? : UInt64, aead? : (Bytes) -> &@spec.Aead, mask? : (Bytes, BytesView) -> Bytes) -> Self
+
+pub struct Usage {
+  mut encrypted : UInt64
+  mut failed_opens : UInt64
+  suite : Suite
+}
+pub fn Usage::encrypted(Self) -> UInt64
+pub fn Usage::failed_opens(Self) -> UInt64
+pub fn Usage::integrity_exhausted(Self) -> Bool
+pub fn Usage::needs_key_update(Self) -> Bool
+pub fn Usage::new(suite? : Suite) -> Self
+pub fn Usage::on_encrypt(Self) -> Unit
+pub fn Usage::on_open_fail(Self) -> Unit
+pub fn Usage::reset_encrypt(Self) -> Unit
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Version {

@@ -1,13 +1,9 @@
 // Copyright 2026 Leo Cheng
 // SPDX-License-Identifier: Apache-2.0
 
-// What turns a connection with a TLS server into a real one (RFC 9001 §4): CRYPTO bytes go to
-// `@tls.Conn`, and what it asks for comes back as keys to install and bytes to send. Datagrams are
-// built here too, since a handshake needs several encryption levels in one datagram and loses
-// nothing to the padding rule that way (RFC 9000 §12.2, §14.1).
+// Server TLS-to-QUIC CRYPTO outbox, suite mapping, and transport-parameter construction.
 
 ///|
-/// One level's outgoing CRYPTO stream, and what is in flight on it.
 priv struct Outbox {
   mut bytes : Bytes
   mut next : Int32
@@ -28,7 +24,6 @@ fn Outbox::write(self : Outbox, data : Bytes) -> Unit {
 }
 
 ///|
-/// The next run of at most `room` bytes to put in a CRYPTO frame: something lost, else something new.
 fn Outbox::take(self : Outbox, room : Int32) -> (Int32, Int32)? {
   guard room > 0 else { return None }
   match self.lost.pop() {
@@ -50,7 +45,6 @@ fn Outbox::take(self : Outbox, room : Int32) -> (Int32, Int32)? {
 }
 
 ///|
-/// The ranges a packet at this level acknowledges no longer need resending.
 fn Outbox::on_ack(self : Outbox, frame : @frame.Frame) -> Unit raise {
   let acked = frame.acked()
   for pn in self.flight.keys().collect() {
@@ -65,8 +59,6 @@ fn Outbox::on_ack(self : Outbox, frame : @frame.Frame) -> Unit raise {
 }
 
 ///|
-/// A probe timeout for this level (RFC 9002 §6.2.4): everything in flight goes out again, and the
-/// timer doubles.
 fn Outbox::tick(self : Outbox, now : Int64, pto : Int64) -> Unit {
   guard self.flight.length() > 0 && now >= self.deadline else { return }
   for run in self.flight.values() {
@@ -78,8 +70,6 @@ fn Outbox::tick(self : Outbox, now : Int64, pto : Int64) -> Unit {
 }
 
 ///|
-/// Send the stream from the start again, keeping what was written: what a Retry needs, since the
-/// ClientHello has to go out under the new Initial keys at offset zero (RFC 9000 §17.2.5.3).
 fn Outbox::rewind(self : Outbox) -> Unit {
   self.next = 0
   self.lost.clear()
@@ -96,15 +86,12 @@ fn Outbox::clear(self : Outbox) -> Unit {
 }
 
 ///|
-/// The `@crypto.Suite` a TLS cipher suite names.
 fn suite_of(suite : @record.Suite) -> @crypto.Suite {
   match suite {
     Aes128Gcm => @crypto.suite
     Aes256Gcm => @crypto.aes256
     ChaCha20Poly1305 => @crypto.chacha20
     Aes128Ccm => @crypto.ccm
-    // RFC 9001 §5.3 defines no header protection for it, and moontls's QUIC entry points
-    // neither offer nor choose it, so a negotiated one is a broken invariant, not a peer.
     Aes128Ccm8 => abort("moonquic: AES-128-CCM-8 was negotiated over QUIC")
   }
 }
@@ -119,10 +106,6 @@ fn tls_level(level : Level) -> @tls.Level {
 }
 
 ///|
-/// The transport parameters this server declares for a connection (RFC 9000 §18.2), except
-/// `version_information`. A server does not know its Chosen Version until the client's
-/// ClientHello has been read (RFC 9368 §2.3), so that one parameter is appended afterwards by
-/// `declared_for`; everything else is fixed when the connection is opened.
 fn declared_base(
   cfg : Config,
   original : Bytes,
@@ -145,27 +128,20 @@ fn declared_base(
   params.push({ kind: OriginalDcid, value: original, })
   params.push({ kind: InitialScid, value: cid, })
   if cfg.max_path_id > 0UL {
-    // draft-ietf-quic-multipath §3: offering a second path is this parameter and nothing else.
     params.push(Param::int(InitialMaxPathId, cfg.max_path_id))
   }
-  // §7.3: after a Retry the client checks that this is the id the Retry named.
   match retry {
     Some(retry) => params.push({ kind: RetryScid, value: retry, })
     None => ()
   }
-  // Without this a reset this endpoint sends means nothing to the peer (RFC 9000 §10.3).
   params.push({ kind: StatelessResetToken, value: token, })
   encode(params[:])
 }
 
 ///|
-/// How much of an application-level CRYPTO run goes in one frame: small enough to share a packet.
 let app_crypto_chunk : Int32 = 1000
 
 ///|
-/// What TLS says after the handshake, which is a server's tickets (RFC 9001 §4.1.3). It goes in
-/// 1-RTT packets as control frames, so a lost one is sent again, and not through the handshake's
-/// outbox, which is thrown away the moment the handshake is confirmed.
 fn[A] Session::send_app_crypto(self : Session[A], data : Bytes) -> Unit {
   let mut at = 0
   while at < data.length() {
@@ -191,8 +167,6 @@ fn[A] Session::outbox(self : Session[A], level : Level) -> Outbox {
 }
 
 ///|
-/// Feed a packet's CRYPTO frames to the handshake and do what it asks. An alert closes the
-/// connection with the matching CRYPTO_ERROR (RFC 9001 §4.8).
 fn[A] Session::on_crypto(
   self : Session[A],
   tls : @tls.Conn,
@@ -210,9 +184,6 @@ fn[A] Session::on_crypto(
 }
 
 ///|
-/// Give a packet's CRYPTO bytes to the handshake and do what it asks, without touching the
-/// packet-number space: the 1-RTT messages a connection reads after the handshake — a key
-/// update, a ticket — arrive in packets already accounted for.
 fn[A] Session::feed_crypto(
   self : Session[A],
   tls : @tls.Conn,
@@ -236,330 +207,4 @@ fn[A] Session::feed_crypto(
     }
   }
   self.drain_steps(tls, now)
-}
-
-///|
-/// Do what the handshake has asked since the last call: CRYPTO bytes to send at a level, keys
-/// to install, and the HANDSHAKE_DONE that ends the server's handshake. Shared by the ordinary
-/// CRYPTO path and by the first flight, which starts the handshake later than the connection.
-fn[A] Session::drain_steps(
-  self : Session[A],
-  tls : @tls.Conn,
-  now : Int64,
-) -> Unit {
-  for step in tls.steps() {
-    match step {
-      Send(Initial, data) => self.initial_out.write(data)
-      Send(Handshake, data) => self.handshake_out.write(data)
-      Send(Application, data) => self.send_app_crypto(data)
-      Keys(Handshake, client~, server~) => {
-        if tls.suite() is Some(suite) {
-          self.suite = suite_of(suite)
-        }
-        self.adopt_declared(tls, now)
-        self.install_handshake_keys(client, server)
-      }
-      Keys(Application, client~, server~) =>
-        self.install_app_keys(client, server)
-      Keys(_, ..) => ()
-      Early(secret~, suite~) =>
-        self.install_zero_rtt(
-          @crypto.zero_rtt(secret[:], suite=suite_of(suite)),
-        )
-    }
-  }
-  if tls.is_connected() && !self.confirmed {
-    self.confirmed = true
-    self.handshake_gone = true
-    self.handshake_out.clear()
-    self.sender.queue_control(HandshakeDone)
-    self.events.push(Connected)
-  }
-}
-
-///|
-/// Reassemble the client's first flight before the TLS connection exists, and start the
-/// handshake once the ClientHello is whole (RFC 9368 §2.3). Everything the CRYPTO stream has
-/// given us is kept in order and handed to the handshake in one call when it opens: the
-/// transport parameters that decide the version are in that ClientHello, and the handshake
-/// writes its own `version_information` into EncryptedExtensions from the decision.
-fn[A] Session::on_first_crypto(
-  self : Session[A],
-  frames : Array[@frame.Frame],
-  pn : Int64,
-  now : Int64,
-) -> Unit {
-  self.core.conn.on_packet_received(
-    Level::Initial,
-    pn,
-    @packet.payload_elicits_ack(frames),
-  )
-  for frame in frames {
-    guard frame is Crypto(offset~, data~) else { continue }
-    let ready = self.core.conn.on_crypto_frame(Level::Initial, offset, data) catch {
-      _ => return self.close(crypto_buffer_exceeded, b"", now)
-    }
-    self.first_flight.write_bytesview(ready)
-  }
-  let buffered = self.first_flight.to_bytes()
-  match client_version_information(buffered[:]) {
-    Incomplete =>
-      // A ClientHello may span Initial packets. Bound what a peer can make us hold before it
-      // finishes one (RFC 9000 §4.5).
-      if buffered.length() > 65536 {
-        return self.close(crypto_buffer_exceeded, b"", now)
-      }
-    Absent => self.begin_handshake(self.first_version, now)
-    Malformed =>
-      // §4: a parameter that does not parse closes the connection; version 1 names the
-      // transport error it uses, every other version uses the version negotiation error.
-      return self.close(
-        if self.first_version == @packet.version1 {
-          transport_parameter_error
-        } else {
-          version_negotiation_error
-        },
-        b"malformed version_information",
-        now,
-      )
-    Present(chosen, available) => {
-      // §4: Chosen Version has to be the version the first flight was carried in, and it has
-      // to appear in the client's own Available Versions. Otherwise a middlebox could have
-      // rewritten the list on the way.
-      if chosen != self.first_version || !available.contains(chosen) {
-        return self.close(version_negotiation_error, b"chosen version", now)
-      }
-      self.begin_handshake(choose_version(self.cfg, chosen, available), now)
-    }
-  }
-}
-
-///|
-/// Open the handshake in `version`: convert the first flight, re-derive both directions'
-/// Initial keys, declare the chosen version, and feed everything received so far to TLS.
-fn[A] Session::begin_handshake(
-  self : Session[A],
-  version : UInt32,
-  now : Int64,
-) -> Unit {
-  guard self.pending is Some(p) else { return }
-  if version != self.first_version {
-    // A client that has not yet seen our answer may still be sending Initial packets in the
-    // version it started in; those keys stay readable until the handshake is confirmed, while
-    // everything this server sends from now on is in the Negotiated Version (§2.3).
-    self.initial_rx_other = Some(self.core.initial_keys)
-    self.core.convert_to(version)
-    self.version = version
-    self.constants = @crypto.Version::of(version).unwrap()
-  }
-  let tls = @tls.Conn::quic_server(
-    p.config,
-    params=declared_for(p.base, version, self.cfg.versions[:]),
-    rand=p.rand,
-    now?=p.wall,
-  )
-  self.tls = Some(tls)
-  self.pending = None
-  let buffered = self.first_flight.to_bytes()
-  tls.crypto(tls_level(Level::Initial), buffered[:]) catch {
-    @alert.Alert(kind~, ..) =>
-      return self.close(
-        crypto_error + kind.code().to_uint64(),
-        b"TLS alert",
-        now,
-      )
-  }
-  self.drain_steps(tls, now)
-}
-
-///|
-/// Take the client's transport parameters from the handshake, holding them to the connection id
-/// it actually used (RFC 9000 §7.3).
-fn[A] Session::adopt_declared(
-  self : Session[A],
-  tls : @tls.Conn,
-  now : Int64,
-) -> Unit {
-  guard tls.peer_params() is Some(raw) else { return }
-  guard decode_opt(raw[:]) is Some(params) else {
-    return self.close(transport_parameter_error, b"", now)
-  }
-  match params_fault(params[:], server=true) {
-    Some(fault) => return self.close(fault.code, fault.reason, now)
-    None => ()
-  }
-  // RFC 9368 §4: the client's Chosen Version is the version its first flight was carried in,
-  // not the version this connection later settled on — a compatible negotiation changes the
-  // latter, not the former.
-  match find(params[:], VersionInformation) {
-    Some(p) =>
-      match read_version_information(p.value[:]) {
-        Some((chosen, _)) =>
-          if chosen != self.first_version {
-            return self.close(version_negotiation_error, b"chosen version", now)
-          }
-        None => return self.close(transport_parameter_error, b"", now)
-      }
-    None => ()
-  }
-  match find(params[:], InitialScid) {
-    Some(p) if p.value == self.peer_cid => ()
-    _ => return self.close(transport_parameter_error, b"", now)
-  }
-  self.apply_peer_params(params)
-  let peer = Limits::read(params[:])
-  self.ids.limit = peer.active_connection_ids
-  // The peer's limits name streams by who opened them, so what limits a response on a stream the
-  // client opened is the client's bidi_local (RFC 9000 §18.2).
-  self.sender.sched.on_params(
-    data=peer.data,
-    bidi=peer.stream_data_bidi_local,
-    uni=peer.stream_data_uni,
-  )
-  self.sender.ack_exponent = peer.ack_delay_exponent.to_int()
-}
-
-///|
-/// The bytes a packet at `level` spends on anything but frames, with the Length field and the
-/// packet number at the widest this connection writes them.
-fn[A] Session::overhead(self : Session[A], level : Level) -> Int32 {
-  match level {
-    Initial => 31 + self.peer_cid.length() + self.cid.length()
-    Handshake => 30 + self.peer_cid.length() + self.cid.length()
-    Application => 21 + self.peer_cid.length()
-  }
-}
-
-///|
-/// Build a datagram for a connection with a TLS server: the handshake levels' ACKs and CRYPTO in
-/// one coalesced datagram, or a 1-RTT packet alone (RFC 9000 §12.2).
-fn[A] Session::assemble(self : Session[A], now : Int64) -> Unit raise {
-  let limit = self.cfg.max_datagram.to_int()
-  let planned : Array[(Level, Bytes, Int64)] = []
-  let mut used = 0
-  let mut floor = false
-  for level in [Level::Initial, Level::Handshake] {
-    if (level == Level::Initial && self.initial_gone) ||
-      (level == Level::Handshake && (self.handshake_gone || self.hs_tx is None)) {
-      continue
-    }
-    let frames : Array[@frame.Frame] = []
-    let cost = self.overhead(level)
-    let mut room = limit - used - cost
-    let space = self.core.conn.space(level)
-    if space.ack_pending() && space.build_ack(0UL) is Some(ack) {
-      frames.push(ack)
-      room = room - @frame.encode(ack).length()
-    }
-    let outbox = self.outbox(level)
-    // One byte of type, four of offset, two of length.
-    let run = outbox.take(room - 7)
-    if run is Some((at, size)) {
-      let data = outbox.bytes[at:at + size].to_owned()
-      frames.push(Crypto(offset=at.to_uint64(), data~))
-    }
-    guard frames.length() > 0 else { continue }
-    let pn = self.core.conn.next_packet_number(level)
-    if run is Some(sent) {
-      outbox.flight[pn] = sent
-      outbox.deadline = now + (self.sender.recovery.pto() << outbox.backoff)
-    }
-    let payload = @packet.payload(frames)
-    // An Initial datagram is padded to the 1200-byte floor even when it carries only an
-    // ACK: RFC 9000 §14.1 requires it of ack-eliciting ones and permits it of the rest, and
-    // a peer that cannot yet answer a split hello still expects a full-size first datagram.
-    floor = floor || level == Level::Initial
-    used = used + payload.length() + cost
-    planned.push((level, payload, pn))
-    // One encryption level per datagram. A Handshake packet cannot be read until the
-    // ServerHello is whole, and the keys come from it; coalescing the two lets a large
-    // post-quantum ServerHello hand the peer a packet it has no keys for.
-    break
-  }
-  guard planned.length() > 0 else { return self.next_app_packet(now) }
-  let datagram = Buffer()
-  for i, packet in planned {
-    let (level, payload, pn) = packet
-    let build = (body : Bytes) => self.seal(level, body, pn)
-    if i == planned.length() - 1 && floor {
-      datagram.write_bytesview(
-        pad(payload, build, min_datagram - datagram.length()),
-      )
-    } else {
-      datagram.write_bytesview(build(payload))
-    }
-  }
-  self.out.push(datagram.to_bytes())
-}
-
-///|
-/// A 1-RTT packet: whatever the send loop has ready, with the ACK owed.
-fn[A] Session::next_app_packet(self : Session[A], now : Int64) -> Unit raise {
-  guard self.app_tx is Some(_) else { return }
-  let space = self.core.conn.space(Level::Application)
-  let ack = if space.ack_pending() { space.build_ack(0UL) } else { None }
-  match self.sender.poll_send(now) {
-    Some((pn, frames)) => {
-      space.advance_past(pn)
-      match ack {
-        Some(a) if @frame.encode(a).length() <= control_room =>
-          self.emit(Level::Application, [a, ..frames], pn)
-        Some(a) => {
-          self.emit(Level::Application, frames, pn)
-          self.send(Level::Application, [a])
-        }
-        None => self.emit(Level::Application, frames, pn)
-      }
-    }
-    None => if ack is Some(a) { self.send(Level::Application, [a]) }
-  }
-}
-
-///|
-/// One direction's next key phase (RFC 9001 §6.1): the secret after this one and its keys. The
-/// header-protection key is the one thing that does not change.
-fn roll(
-  secret : Bytes,
-  keys : @crypto.Keys,
-  suite : @crypto.Suite,
-  version~ : @crypto.Version = @crypto.version,
-) -> (Bytes, @crypto.Keys) {
-  let (next, rolled) = @crypto.next(secret[:], suite~, version~)
-  (next, { ..rolled, hp: keys.hp, })
-}
-
-///|
-/// A short-header packet's frames. One that does not open under the current keys may be the first
-/// under the next phase (RFC 9001 §6): only a real packet opens under those, so one that does
-/// settles it, and the keys in both directions move on. The header-protection key stays.
-fn[A] Session::open_app(
-  self : Session[A],
-  packet : Bytes,
-  keys : @crypto.Keys,
-  largest : Int64,
-  path~ : UInt64 = 0UL,
-) -> (Array[@frame.Frame], Int64)? raise @packet.Refused {
-  let n = self.cid.length()
-  let opened = recv_short(packet, n, keys, largest~, path~)
-  guard opened is None && self.app_rx_secret.length() > 0 else { return opened }
-  let (rx_secret, next) = roll(
-    self.app_rx_secret,
-    keys,
-    self.suite,
-    version=self.constants,
-  )
-  let moved = recv_short(packet, n, next, largest~, path~)
-  guard moved is Some(_) && self.app_tx is Some(tx) else { return None }
-  let (tx_secret, written) = roll(
-    self.app_tx_secret,
-    tx,
-    self.suite,
-    version=self.constants,
-  )
-  self.app_rx = Some(next)
-  self.app_rx_secret = rx_secret
-  self.app_tx = Some(written)
-  self.app_tx_secret = tx_secret
-  self.key_phase = !self.key_phase
-  moved
 }

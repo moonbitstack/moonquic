@@ -2,7 +2,19 @@
 package "moonbitstack/moonquic/laws"
 
 // Values
+pub fn advance_consumed(Int32, Int32, Int32, Int32) -> Int32
+
+pub fn amp_budget(Int32, Int32) -> Int32
+
+pub fn clamp_amp_send(Int32, Int32, Int32) -> Int32
+
 pub fn clamp_cid_len(Int32) -> Int32
+
+pub fn key_remaining(Int32, Int32) -> Int32
+
+pub fn key_within_limit(Int32, Int32) -> Bool
+
+pub fn pn_window_in_bounds(Int32, Int32, Int32) -> Bool
 
 pub fn remaining_cwnd_bytes(Int32, Int32) -> Int32
 

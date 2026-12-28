@@ -4,9 +4,12 @@ package "moonbitstack/moonquic/conn"
 import {
   "moonbitlang/core/debug",
   "moonbitstack/mooncrypt/spec",
+  "moonbitstack/moonip",
+  "moonbitstack/moonknob",
   "moonbitstack/moonquic/crypto",
   "moonbitstack/moonquic/frame",
   "moonbitstack/moonquic/packet",
+  "moonbitstack/moonquic/qlog",
   "moonbitstack/moonquic/recovery",
   "moonbitstack/moonquic/stream",
   "moonbitstack/moontls/alert",
@@ -14,10 +17,15 @@ import {
   "moonbitstack/moontls/hs",
   "moonbitstack/moontls/msg",
   "moonbitstack/moontls/tls",
+  "moonbitstack/moonward",
 }
 
 // Values
 pub let amplification : Int64
+
+pub fn choose_fixed_bit(Bool, Bool) -> Bool
+
+pub fn choose_spin_bit(Bool, Bool) -> Bool
 
 pub let cid_size : Int32
 
@@ -28,6 +36,12 @@ pub fn encode(ArrayView[Param]) -> Bytes
 pub fn extension(ArrayView[Param]) -> @ext.Ext
 
 pub fn find(ArrayView[Param], Kind) -> Param?
+
+pub fn grease_code(UInt64) -> UInt64
+
+pub let grease_quic_bit_code : UInt64
+
+pub fn grease_quic_bit_param() -> Param
 
 pub fn idle_timeout(Int64, Int64) -> Int64
 
@@ -42,6 +56,8 @@ pub let max_path_id : UInt64
 pub let min_datagram : Int32
 
 pub fn of_extensions(ArrayView[@ext.Ext]) -> Array[Param]
+
+pub fn peer_greases_bit(ArrayView[Param]) -> Bool
 
 pub fn read_token(Bytes, Bytes, Int64, Bytes) -> Token?
 
@@ -77,6 +93,7 @@ pub fn Refused::not_equal(Self, Self) -> Bool
 pub fn Refused::output(Self, &Logger) -> Unit
 pub fn Refused::to_string(Self) -> String
 pub impl Show for Refused
+pub impl @moonward.ErrorClassified for Refused
 
 // Types and methods
 pub struct Client {
@@ -149,6 +166,7 @@ pub fn Client::early_accepted(Self) -> Bool
 pub fn Client::finished(Self, UInt64) -> Bool
 pub fn Client::install_zero_rtt(Self, @crypto.Keys) -> Unit
 pub fn Client::is_connected(Self) -> Bool
+pub fn Client::mtu(Self) -> @recovery.MtuSearcher
 pub fn Client::negotiated_version(Self) -> UInt32
 pub fn Client::new(@tls.Client, String, Bytes, (Int32) -> Bytes, Bytes, Bytes, Int64, cfg? : Config, resumption? : Remembered) -> Self raise
 pub fn Client::next_cid(Self) -> Bool
@@ -156,9 +174,11 @@ pub fn Client::open_stream(Self, UInt64) -> Bool
 pub fn Client::open_uni(Self) -> UInt64
 pub fn Client::path_lane(Self, UInt64) -> Lane[Unit]?
 pub fn Client::paths(Self) -> Paths
+pub fn Client::peer_greases_bit(Self) -> Bool
 pub fn Client::phase(Self) -> Phase
 pub fn Client::poll_out(Self, Int64) -> Array[Bytes]
 pub fn Client::poll_paths(Self, Int64) -> Array[(UInt64, Bytes)]
+pub fn Client::preferred_address(Self) -> Preferred?
 pub fn Client::probe(Self, Int64) -> Array[Bytes]
 pub fn Client::read(Self, UInt64) -> Bytes
 pub fn Client::recv(Self, Bytes, Int64) -> Unit raise
@@ -167,6 +187,7 @@ pub fn Client::remembered(Self) -> Remembered?
 pub fn Client::send_datagram(Self, Bytes) -> Bool
 pub fn Client::send_on(Self, UInt64, Array[@frame.Frame], Int64) -> Bool
 pub fn Client::server_cid(Self) -> Bytes
+pub fn Client::set_qlog(Self, &@qlog.QlogSink) -> Unit
 pub fn Client::suite_code(Self) -> Int32
 pub fn Client::take_datagrams(Self) -> Array[Bytes]
 pub fn Client::take_events(Self) -> Array[Event]
@@ -211,6 +232,9 @@ pub(all) struct Config {
   max_path_id : UInt64
 }
 pub fn Config::default() -> Self
+pub fn Config::preset(Preset) -> Self
+#callsite(autofill(loc))
+pub fn Config::resolve(preset? : Preset, config? : Self, idle_timeout? : Int64, max_datagram? : Int64, max_ack_delay? : Int64, initial_max_data? : UInt64, initial_max_stream_data? : UInt64, max_datagram_frame_size? : UInt64, retry? : Bool, max_path_id? : UInt64, wins? : @moonknob.Wins, loc~ : SourceLoc) -> Self
 
 pub struct Conn {
   is_server : Bool
@@ -263,6 +287,18 @@ pub(all) enum Event {
 pub fn Event::equal(Self, Self) -> Bool
 pub fn Event::not_equal(Self, Self) -> Bool
 pub fn Event::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GreasePolicy {
+  grease_bit : Bool
+  grease_params : Bool
+  spin_bit : Bool
+}
+pub fn GreasePolicy::default() -> Self
+pub fn GreasePolicy::equal(Self, Self) -> Bool
+pub fn GreasePolicy::new(grease_bit? : Bool, grease_params? : Bool, spin_bit? : Bool) -> Self
+pub fn GreasePolicy::not_equal(Self, Self) -> Bool
+pub fn GreasePolicy::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Kind {
@@ -351,6 +387,12 @@ pub fn Limits::params(Self) -> Array[Param]
 pub fn Limits::read(ArrayView[Param], base? : Self) -> Self
 pub fn Limits::to_repr(Self) -> @debug.Repr
 
+pub(all) struct MinRtt {
+}
+pub fn MinRtt::new() -> Self
+pub fn MinRtt::pick(Self, ArrayView[PathMetric]) -> Array[UInt64]
+pub impl MultipathScheduler for MinRtt
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Param {
   kind : Kind
@@ -373,6 +415,18 @@ pub fn Path::new() -> Self
 pub fn Path::reset(Self) -> Unit
 pub fn Path::start(Self, Bytes) -> Bytes
 pub fn Path::validated(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PathMetric {
+  path_id : UInt64
+  rtt_us : Int64
+  available : Bool
+  validated : Bool
+  can_send : Bool
+}
+pub fn PathMetric::equal(Self, Self) -> Bool
+pub fn PathMetric::not_equal(Self, Self) -> Bool
+pub fn PathMetric::to_repr(Self) -> @debug.Repr
 
 pub(all) struct PathState {
   id : UInt64
@@ -428,10 +482,47 @@ pub fn Phase::equal(Self, Self) -> Bool
 pub fn Phase::not_equal(Self, Self) -> Bool
 pub fn Phase::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) struct Preferred {
+  ipv4 : @moonip.AddrPort?
+  ipv6 : @moonip.AddrPort?
+  cid : Bytes
+  reset_token : Bytes
+}
+pub fn Preferred::decode(BytesView) -> Self?
+pub fn Preferred::equal(Self, Self) -> Bool
+pub fn Preferred::not_equal(Self, Self) -> Bool
+pub fn Preferred::pick(Self) -> @moonip.AddrPort?
+pub fn Preferred::to_param(Self) -> Param
+pub fn Preferred::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Preset {
+  Interactive
+  Bulk
+  LowMemory
+}
+pub fn Preset::equal(Self, Self) -> Bool
+pub fn Preset::not_equal(Self, Self) -> Bool
+pub fn Preset::to_repr(Self) -> @debug.Repr
+
+pub(all) struct Redundant {
+}
+pub fn Redundant::new() -> Self
+pub fn Redundant::pick(Self, ArrayView[PathMetric]) -> Array[UInt64]
+pub impl MultipathScheduler for Redundant
+
 pub(all) struct Remembered {
   session : @tls.Session
   params : Bytes
 }
+
+pub struct RoundRobin {
+  mut cursor : Int32
+}
+pub fn RoundRobin::new() -> Self
+pub fn RoundRobin::pick(Self, ArrayView[PathMetric]) -> Array[UInt64]
+pub impl MultipathScheduler for RoundRobin
 
 pub struct Sender {
   sched : @stream.Scheduler
@@ -534,6 +625,7 @@ pub fn[A] Session::install_app_keys(Self[A], Bytes, Bytes) -> Unit
 pub fn[A] Session::install_handshake_keys(Self[A], Bytes, Bytes) -> Unit
 pub fn[A] Session::install_zero_rtt(Self[A], @crypto.Keys) -> Unit
 pub fn[A] Session::largest_acked(Self[A], Level) -> Int64?
+pub fn[A] Session::mtu(Self[A]) -> @recovery.MtuSearcher
 pub fn[A] Session::negotiated_version(Self[A]) -> UInt32
 pub fn[A] Session::open_uni(Self[A]) -> UInt64
 pub fn[A] Session::packets_received(Self[A]) -> Int32
@@ -541,9 +633,11 @@ pub fn[A] Session::path_lane(Self[A], UInt64) -> Lane[A]?
 pub fn[A] Session::path_validated(Self[A]) -> Bool
 pub fn[A] Session::paths(Self[A]) -> Paths
 pub fn[A] Session::peer(Self[A]) -> A
+pub fn[A] Session::peer_greases_bit(Self[A]) -> Bool
 pub fn[A] Session::pending(Self[A]) -> Int32
 pub fn[A] Session::phase(Self[A]) -> Phase
 pub fn[A] Session::poll_lane(Self[A], Int64) -> (Bytes, A)?
+pub fn[A] Session::preferred_address(Self[A]) -> Preferred?
 pub fn[A] Session::queue_stream(Self[A], UInt64, Bytes) -> Unit
 pub fn[A] Session::read(Self[A], UInt64) -> Bytes
 pub fn[A] Session::release(Self[A], UInt64) -> Unit
@@ -554,6 +648,7 @@ pub fn[A] Session::send_datagram(Self[A], Bytes) -> Bool
 pub fn[A] Session::send_level(Self[A]) -> Level
 pub fn[A] Session::send_on(Self[A], UInt64, Array[@frame.Frame], Int64) -> Bool
 pub fn[A] Session::server_name(Self[A]) -> String?
+pub fn[A] Session::set_qlog(Self[A], &@qlog.QlogSink) -> Unit
 pub fn[A] Session::stop(Self[A], UInt64, UInt64) -> Unit
 pub fn[A] Session::suite_code(Self[A]) -> Int32
 pub fn[A] Session::take_datagrams(Self[A]) -> Array[Bytes]
@@ -571,3 +666,6 @@ pub struct Token {
 // Type aliases
 
 // Traits
+pub(open) trait MultipathScheduler {
+  fn pick(Self, ArrayView[PathMetric]) -> Array[UInt64]
+}

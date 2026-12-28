@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "moonbitstack/moonquic/qlog"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  PacketSent(pn~ : Int64, size~ : Int32, space~ : String, ack_eliciting~ : Bool)
+  PacketReceived(pn~ : Int64, size~ : Int32, space~ : String, ack_eliciting~ : Bool)
+  PacketDropped(size~ : Int32, reason~ : String)
+  MetricsUpdated(min_rtt~ : Int64, smoothed_rtt~ : Int64, cwnd~ : Int64, bytes_in_flight~ : Int64, pacing_rate~ : Int64)
+  LossTimer(event~ : String, space~ : String, deadline~ : Int64)
+  PathUpdated(path_id~ : UInt64, state~ : String)
+  KeyUpdated(generation~ : UInt64, trigger~ : String)
+  MtuUpdated(mtu~ : Int32, phase~ : String)
+}
+pub fn Event::equal(Self, Self) -> Bool
+pub fn Event::not_equal(Self, Self) -> Bool
+pub fn Event::to_json_line(Self, Int64) -> String
+pub fn Event::to_repr(Self) -> @debug.Repr
+
+pub struct JsonSeqQlog {
+  buf : StringBuilder
+  mut count : Int32
+}
+pub fn JsonSeqQlog::count(Self) -> Int32
+pub fn JsonSeqQlog::new() -> Self
+pub fn JsonSeqQlog::record(Self, Int64, Event) -> Unit
+pub fn JsonSeqQlog::to_string(Self) -> String
+pub impl QlogSink for JsonSeqQlog
+
+pub(all) struct NoopQlog {
+}
+pub fn NoopQlog::new() -> Self
+pub fn NoopQlog::record(Self, Int64, Event) -> Unit
+pub impl QlogSink for NoopQlog
+
+pub struct RingQlog {
+  cap : Int32
+  entries : Array[(Int64, Event)]
+  mut head : Int32
+}
+pub fn RingQlog::length(Self) -> Int32
+pub fn RingQlog::new(cap? : Int32) -> Self
+pub fn RingQlog::record(Self, Int64, Event) -> Unit
+pub fn RingQlog::snapshot(Self) -> Array[(Int64, Event)]
+pub impl QlogSink for RingQlog
+
+// Type aliases
+
+// Traits
+pub(open) trait QlogSink {
+  fn record(Self, Int64, Event) -> Unit
+}

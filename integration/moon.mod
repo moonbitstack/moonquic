@@ -9,11 +9,11 @@ license = "Apache-2.0"
 description = "UDP peers that run moonquic against other QUIC implementations."
 
 import {
-  "moonbitstack/moonquic@0.4.1",
-  "moonbitstack/moonnet@0.2.2",
-  "moonbitstack/moonvar@0.3.4",
-  "moonbitstack/moontls@0.10.5",
-  "moonbitstack/mooncred@0.8.2",
+  "moonbitstack/moonquic@0.6.1",
+  "moonbitstack/moonnet@0.6.1",
+  "moonbitstack/moonvar@0.6.0",
+  "moonbitstack/moontls@0.13.0",
+  "moonbitstack/mooncred@0.12.0",
   "moonbitlang/async@0.22.5",
 }
 
