@@ -21,9 +21,27 @@ priv struct Held {
 }
 
 ///|
+priv struct Reliable[T] {
+  value : T
+  mut state : Delivery
+}
+
+///|
+priv enum Delivery {
+  Queued
+  Sent(Int64)
+  Settled
+}
+
+///|
+fn[T] Reliable::carried_by(self : Reliable[T], pn : Int64) -> Bool {
+  self.state is Sent(owner) && owner == pn
+}
+
+///|
 priv struct Carried {
-  chunks : Array[@stream.Chunk]
-  control : Array[@frame.Frame]
+  chunks : Array[Reliable[@stream.Chunk]]
+  control : Array[Reliable[@frame.Frame]]
 }
 
 ///|
@@ -32,9 +50,9 @@ pub struct Sender {
   sched : @stream.Scheduler
   recovery : @recovery.State
   priv held : Map[UInt64, Held]
-  priv control : Array[@frame.Frame]
+  priv control : Array[Reliable[@frame.Frame]]
   priv in_packet : Map[Int64, Carried]
-  priv retransmit : Array[@stream.Chunk]
+  priv retransmit : Array[Reliable[@stream.Chunk]]
   priv datagrams : Array[Bytes]
   mut datagram_max : UInt64
   max_datagram : Int64
@@ -142,7 +160,7 @@ pub fn Sender::queue_fin(self : Sender, id : UInt64) -> Unit {
 
 ///|
 pub fn Sender::queue_control(self : Sender, frame : @frame.Frame) -> Unit {
-  self.control.push(frame)
+  self.control.push({ value: frame, state: Queued, })
 }
 
 ///|

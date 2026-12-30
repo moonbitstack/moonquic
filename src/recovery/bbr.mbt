@@ -93,11 +93,11 @@ pub fn Bbr::new(policy~ : Policy = policy) -> Bbr {
     inflight_hi: 1L << 60,
     inflight_lo: 1L << 60,
     min_rtt: policy.initial_rtt,
-    min_rtt_at: 0,
+    min_rtt_at: -1,
     mode: Startup,
     phase: Cruise,
     delivered: 0,
-    sample_at: 0,
+    sample_at: -1,
     sample_delivered: 0,
     round_delivered: 0,
     round_lost: 0,
@@ -183,6 +183,9 @@ pub fn Bbr::bdp(self : Bbr) -> Int64 {
 
 ///|
 pub fn Bbr::target(self : Bbr) -> Int64 {
+  if self.mode == Startup && self.btl_bw == 0.0 {
+    return self.window
+  }
   let floor = self.minimum()
   if self.mode == ProbeRtt {
     let window = probe_rtt_datagrams * self.policy.datagram
@@ -222,7 +225,7 @@ pub fn Bbr::on_ecn_ce(self : Bbr) -> Unit {
   let target = (base.to_double() * bbr_beta).to_int64()
   let floor = self.minimum()
   self.inflight_lo = if target > floor { target } else { floor }
-  if self.mode == Startup {
+  if self.mode == Startup && self.btl_bw > 0.0 {
     self.mode = Drain
   }
   self.window = self.target()
@@ -269,6 +272,9 @@ pub impl Control for Bbr with fn on_lost(self, size) {
 pub impl Control for Bbr with fn on_congestion(self, at~, now~) {
   ignore(at)
   ignore(now)
+  if self.btl_bw <= 0.0 {
+    return
+  }
   if self.mode == Startup {
     self.mode = Drain
   }
@@ -295,6 +301,7 @@ pub impl Control for Bbr with fn on_persistent(self) {
   self.inflight_hi = 1L << 60
   self.inflight_lo = 1L << 60
   self.mode = ProbeRtt
+  self.sample_at = -1L
   self.probe_rtt_at = 0L
   self.probe_rtt_done = false
 }

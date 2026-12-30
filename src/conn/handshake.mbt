@@ -119,7 +119,10 @@ fn same_param(params : Array[Param], kind : Kind, want : Bytes) -> Bool {
 
 ///|
 fn Client::settle_zero_rtt(self : Client) -> Unit {
-  guard self.zero_sent && self.tls.is_connected() && !self.zero_rejected else {
+  guard self.zero_sent &&
+    self.zero_rtt_tx is Some(_) &&
+    self.tls.is_connected() &&
+    !self.zero_rejected else {
     return
   }
   if self.tls.early_accepted() {

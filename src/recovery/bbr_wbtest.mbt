@@ -49,6 +49,32 @@ test "a rising delivery rate grows the window above its start" {
 }
 
 ///|
+test "loss before the first delivery sample keeps the initial window across ACKs" {
+  let cc = Bbr::new()
+  let state = State::new(control=cc)
+  for pn in 0..<10 {
+    state.on_sent(pn.to_int64(), at=0L, size=1200L)
+  }
+  let lost = state.on_ack(
+    Ack(largest=3UL, delay=0UL, first_range=2UL, ranges=[]),
+    60_000L,
+    ack_delay=0L,
+  )
+  assert_eq(lost, [0L])
+  let more = state.on_ack(
+    Ack(largest=4UL, delay=0UL, first_range=0UL, ranges=[]),
+    61_000L,
+    ack_delay=0L,
+  )
+  assert_eq(more, [])
+  assert_eq(cc.bandwidth(), 0.0)
+  assert_eq(state.in_flight(), 6000L)
+  assert_eq(state.window(), 12_000L)
+  assert_eq(cc.mode(), Startup)
+  assert_true(state.can_send(1200L))
+}
+
+///|
 test "a loss does not halve a bbr window" {
   let cc = Bbr::new()
   cc.on_rtt(sample=1000L, now=0L)
@@ -58,6 +84,7 @@ test "a loss does not halve a bbr window" {
   let before = cc.window()
   cc.on_congestion(at=3000L, now=3000L)
   assert_eq(cc.window(), before)
+  assert_eq(cc.mode(), Drain)
 }
 
 ///|
@@ -84,14 +111,71 @@ test "persistent congestion returns the window to the minimum" {
 }
 
 ///|
+test "persistent congestion starts a full probe interval on an absolute clock" {
+  let cc = Bbr::new()
+  let start = 86_400_000_000L
+  cc.on_rtt(sample=1000L, now=start)
+  cc.on_ack_at(1200L, now=start + 1000L)
+  cc.on_persistent()
+  let at = start + 500_000L
+  cc.on_ack_at(1200L, now=at)
+  assert_eq(cc.pacing_rate(), None)
+  cc.on_rtt(sample=1500L, now=at)
+  cc.on_ack_at(1200L, now=at + 199_999L)
+  assert_eq(cc.mode(), ProbeRtt)
+  cc.on_ack_at(1200L, now=at + 200_000L)
+  assert_eq(cc.mode(), ProbeBw)
+  assert_eq(cc.min_rtt(), 1500L)
+}
+
+///|
 test "the state machine drives bbr through the timed acknowledgement" {
   let cc = Bbr::new()
   let s = State::new(control=cc)
   s.on_sent(0L, at=0L, size=1200L)
   let ack : @frame.Frame = Ack(largest=0UL, delay=0UL, first_range=0UL, ranges=[])
   let _ = s.on_ack(ack, 50000L, ack_delay=0L)
-  // The one ACK sampled a round trip and a rate; the window is the model's now.
-  assert_eq(s.window() >= cc.minimum(), true)
+  assert_eq(cc.min_rtt(), 50_000L)
+  assert_eq(cc.pacing_rate(), None)
+  assert_eq(s.window(), NewReno::new().window())
+}
+
+///|
+test "startup samples a full round from the first ACK on an absolute clock" {
+  let cc = Bbr::new()
+  let s = State::new(control=cc)
+  let start = 86_400_000_000L
+  let rtt = 400_000L
+  for pn in 0..<=1 {
+    let at = start + pn.to_int64() * rtt
+    s.on_sent(pn.to_int64(), at~, size=1200L)
+    let ack : @frame.Frame = Ack(
+      largest=pn.to_uint64(),
+      delay=0UL,
+      first_range=0UL,
+      ranges=[],
+    )
+    let _ = s.on_ack(ack, at + rtt, ack_delay=0L)
+    assert_eq(cc.mode(), Startup)
+    assert_eq(cc.min_rtt(), rtt)
+    if pn == 0 {
+      assert_eq(cc.pacing_rate(), None)
+      assert_eq(s.window(), NewReno::new().window())
+    }
+  }
+  assert_eq(cc.bandwidth(), 0.003)
+}
+
+///|
+test "duplicate ACKs without newly delivered bytes do not end startup" {
+  let cc = Bbr::new()
+  cc.on_rtt(sample=1000L, now=0L)
+  cc.on_sent(50_000L)
+  cc.on_ack_at(1200L, now=1000L)
+  for k in 2..<=4 {
+    cc.on_ack_at(0L, now=k.to_int64() * 1000L)
+  }
+  assert_eq(cc.mode(), Startup)
 }
 
 ///|
@@ -173,6 +257,27 @@ test "probe-rtt waits for a quiet path, holds four datagrams, and leaves on a sa
   assert_eq(cc.mode(), ProbeRtt)
   cc.on_ack_at(1200L, now=12_200_001L)
   assert_eq(cc.mode(), ProbeBw)
+}
+
+///|
+test "probe-rtt refreshes the minimum even on an unchanged or slower path" {
+  for sample in [1000L, 1500L] {
+    let cc = Bbr::new()
+    cc.on_rtt(sample=1000L, now=0L)
+    cc.on_ack_at(1200L, now=1000L)
+    cc.on_ack_at(1200L, now=12_000_000L)
+    assert_eq(cc.mode(), ProbeRtt)
+    cc.on_rtt(sample=sample + 200L, now=12_010_000L)
+    cc.on_rtt(sample~, now=12_050_000L)
+    cc.on_rtt(sample=sample + 100L, now=12_100_000L)
+    cc.on_ack_at(1200L, now=12_200_000L)
+    assert_eq(cc.mode(), ProbeBw)
+    assert_eq(cc.min_rtt(), sample)
+    cc.on_ack_at(1200L, now=22_150_000L)
+    assert_eq(cc.mode(), ProbeBw)
+    cc.on_ack_at(1200L, now=22_200_001L)
+    assert_eq(cc.mode(), ProbeRtt)
+  }
 }
 
 ///|

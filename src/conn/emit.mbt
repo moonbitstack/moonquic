@@ -30,14 +30,15 @@ fn Sender::materialize(self : Sender, send : @stream.Chunk) -> @frame.Frame {
 }
 
 ///|
-fn Sender::next_chunk(self : Sender) -> @stream.Chunk? raise {
+fn Sender::next_chunk(self : Sender) -> Reliable[@stream.Chunk]? raise {
   while self.retransmit.length() > 0 {
     let chunk = self.retransmit.remove(0)
-    if self.held.contains(chunk.stream) || chunk.length == 0UL {
+    if chunk.state is Queued &&
+      (self.held.contains(chunk.value.stream) || chunk.value.length == 0UL) {
       return Some(chunk)
     }
   }
-  self.sched.next()
+  self.sched.next().map(chunk => { value: chunk, state: Queued, })
 }
 
 ///|
@@ -53,15 +54,20 @@ pub fn Sender::poll_send(
   let carried : Carried = { chunks: [], control: [], }
   let mut size = 0
   while self.control.length() > 0 {
-    if zero && !permitted_zero_rtt(self.control[0]) {
+    if self.control[0].state is Settled {
+      self.control.remove(0) |> ignore
+      continue
+    }
+    if zero && !permitted_zero_rtt(self.control[0].value) {
       break
     }
-    let cost = @frame.encode(self.control[0]).length()
+    let cost = @frame.encode(self.control[0].value).length()
     if size > 0 && size + cost > control_room {
       break
     }
     let frame = self.control.remove(0)
-    frames.push(frame)
+    frame.state = Sent(self.next_pn)
+    frames.push(frame.value)
     carried.control.push(frame)
     size = size + cost
   }
@@ -71,10 +77,11 @@ pub fn Sender::poll_send(
     frames.push(frame)
     size = size + @frame.encode(frame).length()
   } else if self.next_chunk() is Some(chunk) {
-    let frame = self.materialize(chunk)
+    chunk.state = Sent(self.next_pn)
+    let frame = self.materialize(chunk.value)
     frames.push(frame)
     carried.chunks.push(chunk)
-    size = size + chunk.length.to_int()
+    size = size + chunk.value.length.to_int()
   }
   if frames.length() == 0 && probing {
     frames.push(Ping)
@@ -101,14 +108,22 @@ pub fn Sender::requeue_all(self : Sender) -> Unit {
 }
 
 ///|
-fn Sender::requeue(self : Sender, pn : Int64) -> Unit {
+fn Sender::requeue(self : Sender, pn : Int64, probe~ : Bool = false) -> Unit {
   guard self.in_packet.get(pn) is Some(carried) else { return }
-  self.in_packet.remove(pn)
+  if !probe {
+    self.in_packet.remove(pn)
+  }
   for chunk in carried.chunks {
-    self.retransmit.push(chunk)
+    if chunk.carried_by(pn) {
+      chunk.state = Queued
+      self.retransmit.push(chunk)
+    }
   }
   for frame in carried.control {
-    self.control.push(frame)
+    if frame.carried_by(pn) {
+      frame.state = Queued
+      self.control.push(frame)
+    }
   }
 }
 
@@ -116,7 +131,15 @@ fn Sender::requeue(self : Sender, pn : Int64) -> Unit {
 fn Sender::settle(self : Sender, pn : Int64) -> Unit {
   guard self.in_packet.get(pn) is Some(carried) else { return }
   self.in_packet.remove(pn)
-  for chunk in carried.chunks {
+  for frame in carried.control {
+    frame.state = Settled
+  }
+  for item in carried.chunks {
+    if item.state is Settled {
+      continue
+    }
+    item.state = Settled
+    let chunk = item.value
     guard self.held.get(chunk.stream) is Some(held) else { continue }
     let stop = chunk.offset + chunk.length
     for part in held.parts {
@@ -152,6 +175,9 @@ pub fn Sender::on_ack(
     _ => 0L
   }
   let lost = self.recovery.on_ack(frame, now, ack_delay=delay)
+  if self.probes > 0 && self.recovery.flight.packets.is_empty() {
+    self.probes = 0
+  }
   self.pacer.set_rate(self.recovery.pacing_rate())
   for pn in lost {
     self.requeue(pn)
@@ -171,10 +197,14 @@ pub fn Sender::on_pto_timeout(self : Sender, now : Int64) -> Bool {
   guard now >= deadline else { return false }
   let out = self.recovery.outstanding()
   guard out.length() > 0 else { return false }
-  let oldest = out.filter(pn => self.in_packet.contains(pn))
+  let oldest = out.filter(pn => {
+    guard self.in_packet.get(pn) is Some(carried) else { return false }
+    carried.chunks.any(c => c.carried_by(pn)) ||
+    carried.control.any(c => c.carried_by(pn))
+  })
   oldest.sort()
   for pn in oldest[:if oldest.length() < 2 { oldest.length() } else { 2 }] {
-    self.requeue(pn)
+    self.requeue(pn, probe=true)
   }
   self.probes = 2
   self.recovery.on_pto()

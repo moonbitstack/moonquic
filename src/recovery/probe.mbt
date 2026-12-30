@@ -4,7 +4,19 @@
 // BBRv3 delivery-rate probing, RTT updates, pacing rate, and path reset.
 
 ///|
+fn Bbr::start_sampling(self : Bbr, now : Int64) -> Unit {
+  self.sample_at = now
+  self.sample_delivered = self.delivered
+  if self.mode == ProbeRtt {
+    self.probe_rtt_at = now
+  }
+}
+
+///|
 pub impl Control for Bbr with fn on_ack_at(self, size, now~) {
+  if size == 0L {
+    return
+  }
   self.in_flight = if self.in_flight > size {
     self.in_flight - size
   } else {
@@ -12,6 +24,9 @@ pub impl Control for Bbr with fn on_ack_at(self, size, now~) {
   }
   self.delivered = self.delivered + size
   self.round_delivered = self.round_delivered + size
+  if self.sample_at < 0L {
+    self.start_sampling(now)
+  }
   let elapsed = now - self.sample_at
   if elapsed >= self.min_rtt && elapsed > 0L {
     let rate = (self.delivered - self.sample_delivered).to_double() /
@@ -39,6 +54,7 @@ pub impl Control for Bbr with fn on_ack_at(self, size, now~) {
     }
   }
   if self.btl_bw > 0.0 &&
+    self.min_rtt_at >= 0L &&
     self.mode != ProbeRtt &&
     now - self.min_rtt_at > 10_000_000L {
     self.mode = ProbeRtt
@@ -67,6 +83,7 @@ pub impl Control for Bbr with fn on_ack_at(self, size, now~) {
       }
     ProbeRtt =>
       if now - self.probe_rtt_at >= probe_rtt_period && self.probe_rtt_done {
+        self.min_rtt_at = now
         self.mode = ProbeBw
         self.phase = Cruise
         self.cycle = 2
@@ -80,7 +97,14 @@ pub impl Control for Bbr with fn on_ack_at(self, size, now~) {
 
 ///|
 pub impl Control for Bbr with fn on_rtt(self, sample~, now~) {
-  if sample > 0L && sample < self.min_rtt {
+  if sample <= 0L {
+    return
+  }
+  if self.sample_at < 0L {
+    self.start_sampling(now)
+  }
+  let first_probe_sample = self.mode == ProbeRtt && !self.probe_rtt_done
+  if self.min_rtt_at < 0L || first_probe_sample || sample < self.min_rtt {
     self.min_rtt = sample
     self.min_rtt_at = now
     if self.mode == ProbeRtt {
